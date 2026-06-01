@@ -468,7 +468,7 @@ export default function App() {
               
               <div>
                 <h4 className="text-[10px] font-bold text-slate-400 uppercase mb-5 tracking-widest border-b border-slate-700 pb-2 flex items-center gap-2">
-                  <Info className="w-4 h-4" />
+                  <Info className="w-4 h-4" /> Information
                 </h4>
                 <ul className="text-sm space-y-4 font-medium text-slate-300 relative z-10 leading-relaxed">
                   <li className="flex items-start gap-3">
