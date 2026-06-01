@@ -506,7 +506,7 @@ export default function App() {
             <p className="text-sm text-slate-500 mt-1">Sesuaikan format soal, bobot penilaian (Correct/Wrong/Blank), dan jumlah standar opsi pada masing-masing sub-test spesifik CBT yang kamu tuju.</p>
          </div>
 
-         <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden">
+         <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden overflow-x-auto">
             <table className="w-full text-left">
                <thead className="bg-slate-50 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
                   <tr>
