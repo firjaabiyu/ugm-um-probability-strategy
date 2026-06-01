@@ -231,7 +231,7 @@ export default function App() {
       </header>
 
       {activeTab === 'dashboard' && (
-      <div className="flex-1 max-w-7xl w-full mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 p-4 md:p-6 overflow-y-auto">
+      <div className="flex-1 max-w-full w-full mx-auto grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6 p-4 md:p-6 overflow-y-auto">
         <aside className="md:col-span-4 lg:col-span-3 flex flex-col gap-4">
           <div className="bg-white p-4 border border-slate-200 rounded-md shadow-sm">
             <h3 className="text-xs font-bold text-slate-500 uppercase mb-3 border-b pb-2 flex items-center gap-2">
@@ -468,7 +468,7 @@ export default function App() {
               
               <div>
                 <h4 className="text-[10px] font-bold text-slate-400 uppercase mb-5 tracking-widest border-b border-slate-700 pb-2 flex items-center gap-2">
-                  <Info className="w-4 h-4" /> Strategic Advice (Algorithm)
+                  <Info className="w-4 h-4" />
                 </h4>
                 <ul className="text-sm space-y-4 font-medium text-slate-300 relative z-10 leading-relaxed">
                   <li className="flex items-start gap-3">
