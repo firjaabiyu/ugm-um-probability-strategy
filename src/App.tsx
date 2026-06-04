@@ -22,7 +22,8 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  Cell
+  Cell,
+  ReferenceLine
 } from 'recharts';
 
 type CategoryType = 'TKA' | 'TKDU' | 'TPA';
@@ -148,12 +149,65 @@ export default function App() {
     return calculatedSubjects.reduce((acc, curr) => acc + curr.worstRawScore, 0);
   }, [calculatedSubjects]);
 
+  const totalBestScore = useMemo(() => {
+    return calculatedSubjects.reduce((acc, curr) => acc + curr.bestRawScore, 0);
+  }, [calculatedSubjects]);
+
   const maxPossibleScore = useMemo(() => {
     return subjects.reduce((acc, sub) => acc + (sub.totalSoal * sub.scoreCorrect), 0);
   }, [subjects]);
 
   const percentageScore = (totalExpectedScore / maxPossibleScore) * 100;
   const worstPercentageScore = (totalWorstScore / maxPossibleScore) * 100;
+  const bestPercentageScore = (totalBestScore / maxPossibleScore) * 100;
+
+  // Monte Carlo Simulation
+  const monteCarloData = useMemo(() => {
+    const iters = 10000;
+    const scores = new Float32Array(iters);
+    for(let i=0; i<iters; i++) {
+        let runScore = 0;
+        for (const sub of calculatedSubjects) {
+            let correctGuesses = 0;
+            const p = sub.probPerGuess;
+            for(let g=0; g<sub.ditembak; g++) {
+                if(Math.random() < p) correctGuesses++;
+            }
+            const wrongGuesses = sub.ditembak - correctGuesses;
+            runScore += sub.targetBenar * sub.scoreCorrect + (sub.kosong * sub.scoreEmpty) + correctGuesses * sub.scoreCorrect + wrongGuesses * sub.scoreWrong;
+        }
+        scores[i] = runScore;
+    }
+    scores.sort();
+    const p5 = scores[Math.floor(iters * 0.05)];
+    const p95 = scores[Math.floor(iters * 0.95)];
+    
+    const minScore = scores[0];
+    const maxScore = scores[iters-1];
+    const binCount = 40;
+    const binSize = (maxScore - minScore) / binCount || 1;
+    
+    // Group into bins
+    const bins = Array.from({length: binCount}, (_, i) => ({
+      rangeStart: minScore + i * binSize,
+      rangeEnd: minScore + (i + 1) * binSize,
+      count: 0
+    }));
+    
+    for(let i=0; i<iters; i++) {
+      const bIdx = Math.floor((scores[i] - minScore) / binSize);
+      const idx = Math.min(bIdx, binCount - 1);
+      bins[idx].count++;
+    }
+    
+    const histogram = bins.map(b => ({
+       name: `${Math.round(b.rangeStart)}-${Math.round(b.rangeEnd)}`,
+       binCenter: b.rangeStart + binSize/2,
+       prob: (b.count / iters) * 100
+    }));
+
+    return { p5, p95, minScore, maxScore, histogram };
+  }, [calculatedSubjects]);
 
   // Selected chart focus Data
   const activeChartSub = calculatedSubjects.find(s => s.id === selectedChartId) || calculatedSubjects[0];
@@ -188,13 +242,20 @@ export default function App() {
   }, [activeChartSub, activeTargetGuessCount]);
 
 
+  const getClosestBinCenter = (targetValue: number) => {
+    if (!monteCarloData.histogram.length) return 0;
+    return monteCarloData.histogram.reduce((prev, curr) => 
+      Math.abs(curr.binCenter - targetValue) < Math.abs(prev.binCenter - targetValue) ? curr : prev
+    ).binCenter;
+  };
+
   return (
     <div className="bg-slate-50 text-slate-900 font-sans min-h-screen flex flex-col overflow-x-hidden">
       <header className="bg-blue-900 text-white p-4 md:p-6 flex flex-col md:flex-row justify-between items-start md:items-center border-b-4 border-blue-700 shrink-0 gap-4">
         <div>
           <h1 className="text-xl md:text-2xl font-bold tracking-tight uppercase flex items-center gap-2">
             <Target className="w-6 h-6 text-blue-300" />
-            UM UGM CBT Strategy Dashboard
+            UM UGM CBT Strategy
           </h1>
           <p className="text-blue-200 text-sm italic mt-1">Advanced Probabilistic Success Modeling</p>
         </div>
@@ -280,17 +341,24 @@ export default function App() {
               <div className="text-4xl font-mono font-bold text-blue-900">
                 {percentageScore.toFixed(2)}%
               </div>
-              <div className="text-xs text-red-500 font-bold mt-1 mb-2 bg-red-50 inline-block px-2 py-0.5 rounded border border-red-100">
-                Worst Case: {worstPercentageScore.toFixed(2)}%
+              <div className="flex justify-center gap-2 mt-1 mb-2">
+                <div className="text-xs text-red-500 font-bold bg-red-50 inline-block px-2 py-0.5 rounded border border-red-100">
+                  Worst: {worstPercentageScore.toFixed(2)}%
+                </div>
+                <div className="text-xs text-green-600 font-bold bg-green-50 inline-block px-2 py-0.5 rounded border border-green-200">
+                  Max: {bestPercentageScore.toFixed(2)}%
+                </div>
               </div>
               <div className="text-[10px] text-slate-500 mt-2 font-mono bg-slate-50 p-1.5 rounded inline-block w-full">
                 <div className="flex justify-between w-full border-b border-slate-200 pb-1 mb-1">
                    <span>Maks Skor:</span> <strong className="text-slate-700">{maxPossibleScore}</strong>
                 </div>
                 <div className="flex justify-between w-full">
-                   <span>Ekspektasi: <strong className="text-blue-600">{totalExpectedScore.toFixed(2)}</strong></span>
+                   <span>Eks: <strong className="text-blue-600">{totalExpectedScore.toFixed(1)}</strong></span>
                    <span className="text-slate-300">|</span>
                    <span>Worst: <strong className="text-red-500">{totalWorstScore.toFixed(1)}</strong></span>
+                   <span className="text-slate-300">|</span>
+                   <span>Max: <strong className="text-green-600">{totalBestScore.toFixed(1)}</strong></span>
                 </div>
               </div>
             </div>
@@ -303,9 +371,6 @@ export default function App() {
               <span className="text-xs font-bold text-slate-600 uppercase tracking-widest flex items-center gap-2">
                 <BarChart2 className="w-4 h-4 text-slate-500" />
                 Matriks Eksekusi Ujian
-              </span>
-              <span className="bg-green-500 text-white text-[10px] px-3 py-1 rounded font-bold uppercase tracking-wide flex items-center gap-1 shadow-sm">
-                <BrainCircuit className="w-3 h-3" /> Predictive Optimization
               </span>
             </div>
             
@@ -404,95 +469,130 @@ export default function App() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1">
             <div className="bg-white border border-slate-200 p-5 rounded-md shadow-sm flex flex-col min-h-[300px]">
-              <div className="flex justify-between items-center mb-4">
+              <div className="mb-4">
                 <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest flex items-center gap-1">
-                  Distrib. Probabilitas
+                 Simulasi (10.000 Iterasi)
                 </h4>
-                <select 
-                  className="text-xs bg-slate-50 border border-slate-200 text-slate-700 rounded p-1 font-semibold focus:outline-none focus:ring-2 ring-blue-300 shadow-sm"
-                  value={selectedChartId}
-                  onChange={(e) => setSelectedChartId(e.target.value)}
-                >
-                  {calculatedSubjects.map(s => <option key={s.id} value={s.id}>{s.name} ({s.ditembak} ditebak)</option>)}
-                </select>
+                <p className="text-[11px] text-slate-500 mt-1">Distribusi probabilitas skor akhir global. Area tinggi menunjukkan rentang skor yang paling mungkin tercapai.</p>
               </div>
               
               <div className="flex-1 w-[105%] -ml-4 mt-2 mb-2">
-                {activeChartSub.ditembak > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 10, right: 10, bottom: 20, left: -20 }}>
+                  <BarChart data={monteCarloData.histogram} margin={{ top: 10, right: 10, bottom: 20, left: -20 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0"/>
                     <XAxis 
-                      dataKey="correct" 
+                      dataKey="binCenter" 
                       tick={{fontSize: 10, fill: '#64748B'}} 
                       axisLine={false}
                       tickLine={false}
-                      label={{ value: 'Jumlah Jawaban Benar', position: 'bottom', fontSize: 10, fill: '#64748B', offset: 0 }}
+                      tickFormatter={(v) => v.toFixed(0)}
+                      label={{ value: 'Skor Akhir', position: 'bottom', fontSize: 10, fill: '#64748B', offset: 0 }}
                     />
                     <YAxis tick={{fontSize: 10, fill: '#94A3B8'}} axisLine={false} tickLine={false} />
                     <Tooltip 
                       cursor={{fill: '#F8FAFC'}} 
                       contentStyle={{borderRadius: '6px', border: '1px solid #CBD5E1', padding: '10px', fontSize: '12px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)'}}
                       formatter={(value: number) => [`${value.toFixed(2)}%`, 'Probabilitas']}
-                      labelFormatter={(label) => `${label} Benar (dari tebakan)`}
+                      labelFormatter={(label, payload) => `Skor: ${payload?.[0]?.payload?.name || label}`}
                     />
-                    <Bar dataKey="probability" radius={[3, 3, 0, 0]} maxBarSize={32}>
-                      {chartData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.correct >= activeTargetGuessCount ? '#3B82F6' : '#CBD5E1'} />
-                      ))}
-                    </Bar>
+                    <ReferenceLine x={getClosestBinCenter(monteCarloData.p5)} stroke="#EF4444" strokeDasharray="3 3" label={{ position: 'insideTopLeft', value: '5% Apes', fill: '#EF4444', fontSize: 10, fontWeight: 'bold' }} />
+                    <ReferenceLine x={getClosestBinCenter(totalExpectedScore)} stroke="#3B82F6" strokeWidth={2} label={{ position: 'top', value: 'Mean', fill: '#3B82F6', fontSize: 10, fontWeight: 'bold' }} />
+                    <ReferenceLine x={getClosestBinCenter(monteCarloData.p95)} stroke="#22C55E" strokeDasharray="3 3" label={{ position: 'insideTopRight', value: '95% Hoki', fill: '#22C55E', fontSize: 10, fontWeight: 'bold' }} />
+                    <Bar dataKey="prob" radius={[3, 3, 0, 0]} maxBarSize={32} fill="#6366F1" />
                   </BarChart>
                 </ResponsiveContainer>
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-slate-400">
-                     <BrainCircuit className="w-12 h-12 mb-2 opacity-20" />
-                     <p className="text-xs">Tidak ada soal yang ditembak.</p>
-                  </div>
-                )}
               </div>
 
-              <div className="mt-2 flex items-center justify-between p-3 bg-blue-50/50 border border-blue-100 rounded-md">
-                <div className="text-xs text-blue-800">
-                  <span className="font-medium">Target tebakan:</span> minimal <input type="number" className="w-10 text-center font-bold bg-white border border-blue-200 rounded mx-1 text-blue-700" min={0} max={activeChartSub.ditembak} value={activeTargetGuessCount} onChange={(e) => handleTargetGuessChange(activeChartSub.id, parseInt(e.target.value)||0)} /> benar.
-                </div>
-                <div className="font-mono text-xl font-bold tracking-tight text-blue-600">
-                  {probAtLeastTarget.toFixed(2)}%
-                </div>
+              <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+                 <div className="bg-red-50 border border-red-100 rounded p-2">
+                    <div className="text-[9px] text-red-600 font-bold uppercase">5% Bawah (Apes)</div>
+                    <div className="font-mono text-sm font-bold text-red-800">{monteCarloData.p5.toFixed(1)}</div>
+                 </div>
+                 <div className="bg-blue-50 border border-blue-100 rounded p-2">
+                    <div className="text-[9px] text-blue-600 font-bold uppercase">Ekspektasi / Mean</div>
+                    <div className="font-mono text-sm font-bold text-blue-800">{totalExpectedScore.toFixed(1)}</div>
+                 </div>
+                 <div className="bg-green-50 border border-green-100 rounded p-2">
+                    <div className="text-[9px] text-green-600 font-bold uppercase">95% Atas (Hoki)</div>
+                    <div className="font-mono text-sm font-bold text-green-800">{monteCarloData.p95.toFixed(1)}</div>
+                 </div>
               </div>
             </div>
 
-            <div className="bg-slate-900 border border-slate-800 p-6 rounded-md shadow-sm relative overflow-hidden flex flex-col justify-between text-white">
+            <div className="bg-slate-900 border border-slate-800 p-6 rounded-md shadow-sm relative overflow-hidden flex flex-col text-white">
               <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">
                 <TrendingUp className="w-48 h-48" />
               </div>
               
-              <div>
-                <h4 className="text-[10px] font-bold text-slate-400 uppercase mb-5 tracking-widest border-b border-slate-700 pb-2 flex items-center gap-2">
-                  <Info className="w-4 h-4" /> Information
+              <div className="z-10 flex-1">
+                <h4 className="text-[10px] font-bold text-slate-400 uppercase mb-3 tracking-widest border-b border-slate-700 pb-2 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-orange-400" /> Risk Heatmap (Risiko Defisit & Gagal Target)
                 </h4>
-                <ul className="text-sm space-y-4 font-medium text-slate-300 relative z-10 leading-relaxed">
-                  <li className="flex items-start gap-3">
-                    <span className="text-blue-400 text-xl leading-none font-bold mt-[-2px]">•</span>
-                    <span>
-                       <strong className="text-white block mb-1">TPA Domination (+1/0/0)</strong>
-                       Nilai Expected Value untuk menebak adalah <span className="text-green-400">Positif</span>. Jangan sampai ada jawaban TPA yang kosong. Jika waktu habis, blokir 1 opsi serentak.
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <span className="text-blue-400 text-xl leading-none font-bold mt-[-2px]">•</span>
-                    <span>
-                       <strong className="text-white block mb-1">Saintek/Soshum (+4/-1/0)</strong>
-                       Secara matematis, jika 5 Opsi (20%), Expected Value = <span className="text-red-400">0 pts</span>. Menembak buta hanya memperbesar <i>variance</i> tanpa menaikkan harapan poin. <strong className="text-amber-300">Gunakan Eliminasi Opsi:</strong> Eliminasi minimal 1 jawaban yang pasti salah (Probabilitas jd 25%) agar tebakan menyumbang poin positif (+0.25 pts/soal).
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <span className="text-blue-400 text-xl leading-none font-bold mt-[-2px]">•</span>
-                    <span>
-                       <strong className="text-white block mb-1">Rincian Ekspektasi (B/S)</strong>
-                       Kolom <i>Distribusi Tebakan</i> menunjukkan secara konkret taksiran matematis berapa soal yang akan menjawab Benar (B) dan Salah (S). Selisih poin dari Benar vs Salah akan terakumulasi di <i>Net ∆ Poin</i> tiap sub-test.
-                    </span>
-                  </li>
-                </ul>
+                <p className="text-[10px] text-slate-400 mb-3 leading-relaxed">
+                   Tabel ini memetakan probabilitas <b>gagal</b> mendapat nilai poin tebakan &gt; 0. Semakin banyak soal ditebak, terkadang risikonya justru bertambah (merah = risiko tinggi terhindar defisit poin). Persentase di bawah merupakan Peluang Defisit.
+                </p>
+
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left bg-slate-800 rounded text-[10px] font-mono border-collapse">
+                        <thead>
+                            <tr className="bg-slate-800 text-slate-400">
+                                <th className="p-2 border-b border-slate-700">Sub-Test</th>
+                                <th className="p-2 border-b border-slate-700 text-center">Tebak 25%</th>
+                                <th className="p-2 border-b border-slate-700 text-center">Tebak 50%</th>
+                                <th className="p-2 border-b border-slate-700 text-center">Tebak 75%</th>
+                                <th className="p-2 border-b border-slate-700 text-center">Tebak 100%</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {calculatedSubjects.map(sub => {
+                                // Hitung maks tebakan
+                                const maxTebak = sub.totalSoal - sub.targetBenar;
+                                const fractions = [0.25, 0.5, 0.75, 1.0];
+                                
+                                return (
+                                    <tr key={sub.id} className="border-b border-slate-700">
+                                        <td className="p-2 font-sans font-bold text-slate-300 truncate max-w-[100px]" title={sub.name}>{sub.name}</td>
+                                        {fractions.map(frac => {
+                                            const n = Math.round(maxTebak * frac);
+                                            if (n === 0) return <td key={frac} className="p-2 text-center text-slate-600">-</td>;
+                                            
+                                            // Probabilitas defisit = Prob(Net Score <= 0)
+                                            // Score = C*win + (n-C)*lose = C*(win - lose) + n*lose
+                                            // We want Score <= 0  => C*(win-lose) <= -n*lose
+                                            let pDefisit = 0;
+                                            if (sub.category === 'TPA') {
+                                               pDefisit = 0; // TPA tidak bisa defisit
+                                            } else {
+                                               for (let c=0; c<=n; c++) {
+                                                   const score = c*sub.scoreCorrect + (n-c)*sub.scoreWrong;
+                                                   if (score <= 0) {
+                                                       pDefisit += binomialProb(n, c, sub.probPerGuess);
+                                                   }
+                                               }
+                                            }
+                                            
+                                            const probPercent = pDefisit * 100;
+                                            // Color coding: green (< 20%), yellow (< 50%), red (> 50%)
+                                            let colorClass = "bg-green-900/50 text-green-300";
+                                            if (probPercent > 50) colorClass = "bg-red-900/50 text-red-300";
+                                            else if (probPercent > 20) colorClass = "bg-amber-900/50 text-amber-300";
+                                            if (sub.category === 'TPA') colorClass = "bg-green-900/50 text-green-300 opacity-50";
+
+                                            return (
+                                                <td key={frac} className="p-1">
+                                                    <div className={`p-1 text-center rounded ${colorClass} font-bold`} title={`Probabilitas defisit jika menembak ${n} soal`}>
+                                                        {probPercent.toFixed(0)}% <span className="font-sans text-[8px] font-normal opacity-70">({n}Q)</span>
+                                                    </div>
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+
               </div>
             </div>
           </div>
@@ -506,7 +606,7 @@ export default function App() {
             <p className="text-sm text-slate-500 mt-1">Sesuaikan format soal, bobot penilaian (Correct/Wrong/Blank), dan jumlah standar opsi pada masing-masing sub-test spesifik CBT yang kamu tuju.</p>
          </div>
 
-         <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden overflow-x-auto">
+         <div className="bg-white rounded-md overflow-x-auto border border-slate-200 shadow-sm overflow-hidden">
             <table className="w-full text-left">
                <thead className="bg-slate-50 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
                   <tr>
@@ -596,7 +696,7 @@ export default function App() {
             <p className="text-sm text-slate-500 mt-1">Penjelasan lengkap fungsi dari setiap komponen metrik dan visualisasi probabilitas.</p>
          </div>
 
-         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
             <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden flex flex-col">
                <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                   <BarChart2 className="w-5 h-5 text-indigo-500" />
@@ -632,52 +732,82 @@ export default function App() {
             </div>
 
             <div className="flex flex-col gap-6">
-               <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden">
+               <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden w-full">
                   <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                      <TrendingUp className="w-5 h-5 text-blue-500" />
-                     <h3 className="font-bold text-slate-700">Distrib. Probabilitas (Grafik Binomial)</h3>
+                     <h3 className="font-bold text-slate-700">Simulasi Monte Carlo (Mesin Waktu Ujian)</h3>
                   </div>
                   <div className="p-4 text-sm text-slate-600">
-                     <p className="mb-3">Tabel Matriks di atas menghitung <i>Rata-rata (Ekspektasi)</i>. Namun di dunia nyata terdapat elemen keberuntungan. Grafik Bar Chart memperlihatkan kurva <b>Probabilitas Kejadian Mutlak (Distribusi Binomial)</b>.</p>
-                     <ul className="space-y-2 list-disc ml-4 text-slate-500">
-                        <li><b>Sumbu Horizontal:</b> Jumlah tebakan yang berujung Benar.</li>
-                        <li><b>Sumbu Vertikal / Bar:</b> Tinggi persentase (Peluang % kejadian tersebut terjadi). Bar tertinggi adalah skenario peluang yang paling sering terjadi (sesuai ekspektasi tabel).</li>
-                        <li><b>Hitung Target Minimal:</b> Fitur input target menunjukkan seberapa besar probabilitas gabungan di mana kamu mendapatkan <i>setidaknya N tebakan benar</i> atau lebih. Semakin tinggi targetnya, persentasenya akan semakin curam turun.</li>
-                     </ul>
-                  </div>
-               </div>
+                     <p className="mb-4">Bayangkan kamu memiliki mesin waktu dan mengikuti ujian dengan formasi tebakan yang sama persis sebanyak <strong>10.000 kali</strong>. Algoritma Monte Carlo melakukan hal ini secara otomatis di dalam sistem untuk membaca masa depan nilaimu.</p>
+                     
+                     <div className="space-y-4">
+                        <div className="bg-slate-50 p-3 rounded border border-slate-100">
+                           <strong className="text-blue-700 block mb-1">Cara Kerja Mesin (Langkah demi Langkah)</strong>
+                           <ol className="list-decimal ml-4 text-xs space-y-1.5 text-slate-600">
+                              <li><b>Kloning Ujian:</b> Sistem menduplikasi konfigurasi tebakanmu dan membuat 10.000 lembar jawaban virtual "kosong".</li>
+                              <li><b>Melempar Dadu Digital:</b> Untuk <i>setiap soal</i> yang kamu "tebak", sistem melempar dadu. Jika opsimu 5 (20%), peluang dadu mendarat di sisi "Benar" juga murni disetel di 20%.</li>
+                              <li><b>Penilaian Otomatis:</b> Setelah setiap 1 lembar selesai ditebak, sistem menghitung total Poin Plus (Benar) dan Poin Minus (Salah). Ini dilakukan secepat kilat untuk seluruh 10.000 lembar virtual.</li>
+                              <li><b>Menggambar Nasib:</b> Ribuan lembar jawaban yang sudah dinilai itu lalu ditumpuk. Tumpukan nilai terbanyak akan membentuk bukit di tengah grafik (Ekspektasi), sementara nilai ajaib yang sangat tinggi (Hoki) atau gagal total (Apes) berada di pinggiran.</li>
+                           </ol>
+                        </div>
 
-               <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden flex-1">
-                  <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
-                     <HelpCircle className="w-5 h-5 text-orange-500" />
-                     <h3 className="font-bold text-slate-700">Weakness Tracker (Tracker Kelemahan)</h3>
-                  </div>
-                  <div className="p-4 text-sm text-slate-600">
-                     <p className="mb-2">Indikator di sisi kiri dashboard untuk mengetahui tingkat kesiapanmu berdasarkan <b>Target Yakin</b>.</p>
-                     <div className="space-y-2 mt-3">
-                        <div className="flex items-center gap-2">
-                           <div className="flex-1 h-2 bg-red-500 rounded-full w-4"></div>
-                           <span className="text-xs font-bold text-slate-500 w-24">Critical (&lt;25%)</span>
+                        <div className="bg-blue-50 p-3 rounded border border-blue-100">
+                           <strong className="text-blue-800 block mb-1">Ekspektasi (Puncak Grafik Termampat)</strong>
+                           <p>Sebagian besar dari 10.000 ujian simulasi akan menghasilkan skor di sekitar bukit tertinggi ini. Ini adalah Rata-rata hukum probabilitasmu.</p>
                         </div>
-                        <p className="text-[11px] text-slate-500 ml-6">Target amanmu terlalu rendah. Kamu sangat bergantung pada nasib tebakan (Gambling Tiers).</p>
-                        <div className="flex items-center gap-2 mt-2">
-                           <div className="flex-1 h-2 bg-orange-500 rounded-full w-4"></div>
-                           <span className="text-xs font-bold text-slate-500 w-24">High Risk (&lt;40%)</span>
+                        
+                        <div className="bg-red-50 p-3 rounded border border-red-100">
+                           <strong className="text-red-700 block mb-1">5% Bawah (Skenario Apes)</strong>
+                           <p>Mewakili nasib buruk mutlak. Jika kamu sedang sangat di luar keberuntungan, tebakanmu yang meleset akan menarik skormu jatuh hingga titik ini. Gunakan angka ini untuk mengukur <b>"Apakah batas bawah nasib buruk ini masih lolos standar passing grade jurusanku?"</b></p>
                         </div>
-                        <p className="text-[11px] text-slate-500 ml-6">Berisiko. Masih butuh probabilitas tebakan yang wajar agar tidak defisit poin.</p>
+
+                        <div className="bg-green-50 p-3 rounded border border-green-100">
+                           <strong className="text-green-700 block mb-1">95% Atas (Skenario Hoki)</strong>
+                           <p>Mewakili hari keberuntunganmu dimana tebakan butamu banyak yang tepat sasaran dengan indah.</p>
+                        </div>
                      </div>
                   </div>
                </div>
+
             </div>
          </div>
+         <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden w-full">
+            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-orange-500" />
+                <h3 className="font-bold text-slate-700">Risk Heatmap (Peta Kebocoran Poin)</h3>
+            </div>
+            <div className="p-4 text-sm text-slate-600">
+                <p className="mb-4">Heatmap (Tabel Berwarna) menjawab 1 pertanyaan krusial ujian bersistem minus: <i className="text-slate-700 font-semibold">"Apakah menembak soal-soal kosong ini akan menambah skor saya, atau justru menjerumuskan nilai saya jadi minus?"</i></p>
+                
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="border border-red-200 rounded p-3">
+                      <div className="w-6 h-6 bg-red-900/50 rounded flex items-center justify-center text-red-100 font-bold border border-red-500/30 mb-2">!</div>
+                      <strong className="text-slate-800 block mb-1">Merah (&gt;50% Risiko)</strong>
+                      <p className="text-xs text-slate-500 leading-relaxed">Peluang di atas 50% bahwa tebakanmu akan berujung <b>pengurangan poin/defisit mutlak</b> dari nilai yang sudah yakin. <br/><br/><b>Saran: KOSONGKAN</b> soal ini, kecuali kamu bisa mengeliminasi opsi.</p>
+                  </div>
+
+                  <div className="border border-amber-200 rounded p-3">
+                      <div className="w-6 h-6 bg-amber-900/50 rounded flex items-center justify-center text-amber-100 font-bold border border-amber-500/30 mb-2"></div>
+                      <strong className="text-slate-800 block mb-1">Kuning (20% - 50% Risiko)</strong>
+                      <p className="text-xs text-slate-500 leading-relaxed">Berisiko menengah. Bagaikan melempar koin, menembak di zona ini menempatkan tebakanmu murni di tangan nasib (gambling tipis).</p>
+                  </div>
+
+                  <div className="border border-green-200 rounded p-3">
+                      <div className="w-6 h-6 bg-green-900/50 rounded flex items-center justify-center text-green-100 font-bold border border-green-500/30 mb-2"></div>
+                      <strong className="text-slate-800 block mb-1">Hijau (&lt;20% Risiko)</strong>
+                      <p className="text-xs text-slate-500 leading-relaxed">Aman terpapar risiko. Sangat layak ditembak karena hampir pasti menyumbang poin positif. Selalu terjadi pada <b>Ujian tanpa minus (TPA)</b> atau jika kamu berhasil <b>Mengeliminasi 1-2 opsi salah</b>.</p>
+                  </div>
+                </div>
+            </div>
+          </div>
       </div>
       )}
 
       <footer className="bg-slate-200 p-4 text-[10px] text-slate-500 flex flex-col md:flex-row justify-between items-center border-t border-slate-300 shrink-0 gap-2 font-mono">
         <div className="flex gap-4">
-          <span>{`{ "sys": "UGM_CBT_OPT_2.0", "status": "LIVE" }`}</span>
+          <span>{`{ "author": `}<a href="https://firja-abiyu.vercel.app/" target="_blank" className="underline" rel="noopener noreferrer">"ABIYU"</a>{`, "sys_status": "LIVE" }`}</span>
         </div>
-        <div className="font-semibold tracking-widest text-slate-400">CONFIDENTIAL STRATEGY MODEL</div>
+        <div className="font-semibold tracking-widest text-slate-400">UM CBT STRATEGY MODEL</div>
       </footer>
     </div>
   );
