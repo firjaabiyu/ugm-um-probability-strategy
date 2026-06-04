@@ -724,8 +724,8 @@ export default function App() {
                      <strong className="text-slate-700 bg-slate-200 px-1 rounded block mb-1 uppercase text-xs tracking-wider">Proyeksi Skor (Max & Worst Case)</strong>
                      <p>Nilai akhir akumulasi sub-test (Target Yakin + Net Poin Tebakan). Angka besar adalah skor <b className="text-blue-600">Ekspektasi/Rata-Rata</b>. Di bawahnya terdapat kalkulasi poin mutlak:</p>
                      <ul className="list-disc ml-4 text-xs mt-1 text-slate-500 space-y-1">
-                        <li><span className="text-red-500 font-bold bg-red-50 px-1 rounded">Worst:</span> Skenario terburuk mutlak, di mana <i>seluruh tebakanmu salah total (-1)</i>. Batas bawah risiko dari judi opsi.</li>
-                        <li><span className="text-green-600 font-bold bg-green-50 px-1 rounded">Max:</span> Jika Dewi Fortuna tersenyum dan seluruh tebakanmu benar semuanya.</li>
+                        <li><span className="text-red-500 font-bold bg-red-50 px-1 rounded">Worst:</span> Skenario terburuk mutlak, di mana <i>seluruh tebakanmu salah total (-1)</i>.</li>
+                        <li><span className="text-green-600 font-bold bg-green-50 px-1 rounded">Max:</span> Skenario terbaik.</li>
                      </ul>
                   </div>
                </div>
