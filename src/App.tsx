@@ -735,7 +735,7 @@ export default function App() {
                <div className="bg-white rounded-md border border-slate-200 shadow-sm overflow-hidden w-full">
                   <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center gap-2">
                      <TrendingUp className="w-5 h-5 text-blue-500" />
-                     <h3 className="font-bold text-slate-700">Simulasi Monte Carlo (Mesin Waktu Ujian)</h3>
+                     <h3 className="font-bold text-slate-700">Simulasi 10.000 Iterasi (Mesin Waktu Ujian)</h3>
                   </div>
                   <div className="p-4 text-sm text-slate-600">
                      <p className="mb-4">Bayangkan kamu memiliki mesin waktu dan mengikuti ujian dengan formasi tebakan yang sama persis sebanyak <strong>10.000 kali</strong>. Algoritma Monte Carlo melakukan hal ini secara otomatis di dalam sistem untuk membaca masa depan nilaimu.</p>
